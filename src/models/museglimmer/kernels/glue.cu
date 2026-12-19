@@ -243,6 +243,42 @@ __global__ void softcap_kernel(const float* __restrict__ in, int64_t ld_in, int6
         out[r * n + i] = cap * tanhf(in[r * ld_in + i] * mult * inv);
 }
 
+__global__ void __launch_bounds__(kThreads) project_steer_kernel(float* __restrict__ y, const float* __restrict__ v_proj,
+                                                                   float proj_s, const float* __restrict__ v_add, float add_s,
+                                                                   int width) {
+    bk::pdl_wait();
+    bk::pdl_launch_dependents();
+    const int tid = threadIdx.x, n = (width - tid + kThreads - 1) / kThreads;
+    const bool do_proj = v_proj != nullptr && proj_s != 0.f;
+    const bool do_add = v_add != nullptr && add_s != 0.f;
+    const int r = blockIdx.x;
+    float* yr = y + (size_t) r * width;
+    float vp[kHeld], va[kHeld], yv[kHeld];
+    float dot = 0.f;
+#pragma unroll
+    for (int j = 0; j < kHeld; ++j) {
+        if (j < n) {
+            const int idx = tid + j * kThreads;
+            vp[j] = do_proj ? v_proj[idx] : 0.f;
+            va[j] = do_add ? v_add[idx] : 0.f;
+            yv[j] = yr[idx];
+            if (do_proj) dot = __fmaf_rn(yv[j], vp[j], dot);
+        } else {
+            vp[j] = va[j] = yv[j] = 0.f;
+        }
+    }
+    const float scale = do_proj ? proj_s * block_sum(dot) : 0.f;
+#pragma unroll
+    for (int j = 0; j < kHeld; ++j) {
+        if (j < n) {
+            float v = yv[j];
+            if (do_proj) v = __fmaf_rn(-scale, vp[j], v);
+            if (do_add) v = __fmaf_rn(add_s, va[j], v);
+            yr[tid + j * kThreads] = v;
+        }
+    }
+}
+
 }  // namespace
 
 void embed_rows(const uint8_t* table, const float* scale, int64_t n_rows, const int32_t* tokens, int rows, int width, float eps,
@@ -283,6 +319,16 @@ void softcap_rows(const float* in, int64_t ld_in, int rows, int64_t n, float mul
     if (rows <= 0) return;
     bk::launch_pdl(softcap_kernel, dim3(64, (unsigned) rows), dim3(256), 0, (cudaStream_t) stream, in, ld_in, n, mult, cap, out);
     check("softcap_rows");
+}
+
+void project_steer_rows(float* y, const float* v_proj, float proj_s, const float* v_add, float add_s, int rows, int width,
+                        void* stream) {
+    if (rows <= 0) return;
+    if ((!v_proj || proj_s == 0.f) && (!v_add || add_s == 0.f)) return;
+    if (width > kHeld * kThreads) throw std::invalid_argument("museglimmer project_steer_rows: a row wider than 8192");
+    bk::launch_pdl(project_steer_kernel, dim3((unsigned) rows), dim3(kThreads), 0, (cudaStream_t) stream, y, v_proj, proj_s,
+                   v_add, add_s, width);
+    check("project_steer_rows");
 }
 
 }  // namespace basalt::models::museglimmer

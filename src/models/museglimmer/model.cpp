@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace basalt::models::museglimmer {
@@ -405,6 +406,9 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
             return fail(err);
     }
     load_dev_ = device_;
+    if (const char* sf = std::getenv("BASALT_MUSEGLIMMER_STEER"); sf && *sf) {
+        if (!load_steer_file(sf, err)) return fail(err);
+    }
 
     // [vision] the tower's weights staged in page-locked RAM; it keeps none of the card: a request's pictures borrow their
     // region from the prompt path's buffers (Session::encode_image) and give it back; only what those do not cover of the

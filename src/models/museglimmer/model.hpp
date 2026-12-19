@@ -47,6 +47,10 @@ struct LayerWeights {
     const float *in_gate_up = nullptr, *in_down = nullptr;
     /// Single-card host-RAM spill index (0 .. n_spill - 1), or -1 when this layer's five NVFP4 matrices reside on the card.
     int spill_idx = -1;
+    /// Optional FP32 sublayer steering / rank-1 orthogonal projection vectors (device [n_embd], applied before post-norm).
+    const float *steer_attn_proj = nullptr, *steer_mlp_proj = nullptr;
+    const float *steer_attn_add = nullptr, *steer_mlp_add = nullptr;
+    float steer_attn_s = 0.f, steer_mlp_s = 0.f, steer_attn_a = 0.f, steer_mlp_a = 0.f;
 };
 
 /// The dry run of a start (memory_plan.hpp), from the pack's tensor table.
@@ -118,6 +122,7 @@ private:
                        const uint8_t* stage_dev, Mat& m, std::string& err);
     bool mat_into_dev(const std::string& name, int64_t rows, int64_t K, core::LoadPlan& reads, int file, void* dev_dst,
                       Mat& m, std::string& err);
+    bool load_steer_file(const std::string& path, std::string& err);
     float* small_f32(const std::string& name, core::LoadPlan& reads, int file, std::string& err);
     // drafter_load.cpp
     bool load_drafter(core::LoadPlan& reads, int file, std::string& err);

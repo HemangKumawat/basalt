@@ -199,5 +199,10 @@ void ffn_end(const FfnEnd& f, int rows, int width, void* stream);
 /// out[r][i] = cap * tanh(in[r][i] * mult / cap) for i < n: the head's rows (`ld_in` apart, its padding rows left out)
 /// into the logits (`n` apart).
 void softcap_rows(const float* in, int64_t ld_in, int rows, int64_t n, float mult, float cap, float* out, void* stream);
+/// In-place FP32 sublayer projection and optional additive steering before post-sublayer RMSNorm:
+///   if v_proj && proj_s != 0: y[r] -= proj_s * dot(v_proj, y[r]) * v_proj   (|v_proj| = 1)
+///   if v_add  && add_s  != 0: y[r] += add_s  * v_add
+void project_steer_rows(float* y, const float* v_proj, float proj_s, const float* v_add, float add_s, int rows, int width,
+                        void* stream);
 
 }  // namespace basalt::models::museglimmer

@@ -166,6 +166,8 @@ void Session::layers(Shared& x, int l0, int l1, int rows, int64_t full_keys, cud
         a.tree = p.tree;
         attn_rows(a, qd, rows, st);
         product(x, w.o, x.tmp, E, rows, x.act, st);
+        if ((w.steer_attn_proj && w.steer_attn_s != 0.f) || (w.steer_attn_add && w.steer_attn_a != 0.f))
+            project_steer_rows(x.tmp, w.steer_attn_proj, w.steer_attn_s, w.steer_attn_add, w.steer_attn_a, rows, E, st);
         // the post-attention norm and residual, then the MLP's input
         add_norm_pack(x.x, x.tmp, w.post_attn, g_.post_eps, w.ffn_norm, g_.rms_eps, x.act, rows, E, st);
         // the MLP: gate and up in one call, their SwiGLU out as the down product's bf16 rows
@@ -181,6 +183,8 @@ void Session::layers(Shared& x, int l0, int l1, int rows, int64_t full_keys, cud
             wg::gemm(c, x.act, rows, x.ws, st);
         }
         product(x, w.down, x.mlp, E, rows, x.act_h, st);
+        if ((w.steer_mlp_proj && w.steer_mlp_s != 0.f) || (w.steer_mlp_add && w.steer_mlp_a != 0.f))
+            project_steer_rows(x.mlp, w.steer_mlp_proj, w.steer_mlp_s, w.steer_mlp_add, w.steer_mlp_a, rows, E, st);
         FfnEnd fe;
         fe.x = x.x, fe.mlp = x.mlp, fe.n_post = w.post_ffw, fe.eps_post = g_.post_eps, fe.eps = g_.rms_eps;
         if (l + 1 < g_.n_layers) {   // the next layer's attention input, or the final norm

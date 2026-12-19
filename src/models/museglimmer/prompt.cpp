@@ -225,12 +225,16 @@ void PromptPath::forward(int l0, int l1, int rows, int64_t pos0, const int32_t* 
         attn_prompt(a, rows, st);
         fp4d::quantize(att_, rows, qd, qd, a4_, gs_, st);
         fp4d::product(w.o.w, w.o.scale, E, qd, a4_, gs_, rows, tmp_, E, false, st);
+        if ((w.steer_attn_proj && w.steer_attn_s != 0.f) || (w.steer_attn_add && w.steer_attn_a != 0.f))
+            project_steer_rows(tmp_, w.steer_attn_proj, w.steer_attn_s, w.steer_attn_add, w.steer_attn_a, rows, E, st);
         add_norm(x_, tmp_, w.post_attn, g.post_eps, rows, E, st);
         // the MLP W4A4 as the release's recipe runs it: its input and the SwiGLU rounded to NVFP4 with the release's
         // static activation scales, gate and up in one product, their SwiGLU in fp32 rounded once
         fp4d::rms_norm_quantize_static(x_, w.ffn_norm, g.rms_eps, rows, E, w.in_gate_up, a4_, gs_, st);
         fp4d::swiglu_quantize_static(w.gate.w, w.up.w, w.gate.scale, w.up.scale, F, E, a4_, gs_, rows, w.in_down, a4d_, gsd_, st);
         fp4d::product(w.down.w, w.down.scale, E, F, a4d_, gsd_, rows, mlp_, E, false, st);
+        if ((w.steer_mlp_proj && w.steer_mlp_s != 0.f) || (w.steer_mlp_add && w.steer_mlp_a != 0.f))
+            project_steer_rows(mlp_, w.steer_mlp_proj, w.steer_mlp_s, w.steer_mlp_add, w.steer_mlp_a, rows, E, st);
         FfnEnd fe;
         fe.x = x_, fe.mlp = mlp_, fe.n_post = w.post_ffw, fe.eps_post = g.post_eps, fe.eps = g.rms_eps;
         ffn_end(fe, rows, E, st);
